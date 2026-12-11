@@ -45,12 +45,14 @@ import org.easymock.IMocksControl;
 public class TestLoadBalancerDrainingValve {
 
     @Parameters(name = "{index}: activation[{0}], validSessionID[{1}], expectInvokeNext[{2}], enableIgnore[{3}], " +
-            "queryString[{4}]")
+            "queryString[{4}], secureRequest[{5}], secureSessionConfig[{6}], leadingSlashes[{7}], " +
+            "sessionIdInUri[{8}]")
     public static Collection<Object[]> parameters() {
 
         String[] jkActivations = new String[] { "ACT", "DIS" };
         Boolean[] booleans = new Boolean[] { Boolean.TRUE, Boolean.FALSE };
         String[] queryStrings = new String[] { null, "foo=bar" };
+        Integer[] leadingSlashCounts = new Integer[] { Integer.valueOf(1), Integer.valueOf(2), Integer.valueOf(3) };
 
         List<Object[]> parameterSets = new ArrayList<>();
         for (String jkActivation : jkActivations) {
@@ -61,8 +63,13 @@ public class TestLoadBalancerDrainingValve {
                     for (String queryString : queryStrings) {
                         for (Boolean secureRequest : booleans) {
                             for (Boolean secureSessionConfig : booleans) {
-                                parameterSets.add(new Object[] { jkActivation, validSessionId, expectInvokeNext,
-                                        enableIgnore, queryString, secureRequest, secureSessionConfig });
+                                for (Integer leadingSlashes : leadingSlashCounts) {
+                                    for (Boolean sessionIdInUri : booleans) {
+                                        parameterSets.add(new Object[] { jkActivation, validSessionId,
+                                                expectInvokeNext, enableIgnore, queryString, secureRequest,
+                                                secureSessionConfig, leadingSlashes, sessionIdInUri });
+                                    }
+                                }
                             }
                         }
                     }
@@ -94,6 +101,12 @@ public class TestLoadBalancerDrainingValve {
     @Parameter(6)
     public boolean secureSessionConfig;
 
+    @Parameter(7)
+    public int leadingSlashes;
+
+    @Parameter(8)
+    public boolean sessionIdInUri;
+
 
     @Test
     public void runValve() throws Exception {
@@ -105,7 +118,11 @@ public class TestLoadBalancerDrainingValve {
 
         String sessionCookieName = "JSESSIONID";
         String sessionId = "cafebabe";
-        String requestURI = "/test/path";
+        String expectedPath = "/test/path";
+        // A ;jsessionid path parameter and/or multiple leading slashes must not result in a protocol-relative
+        // (open) redirect
+        String requestURI = (sessionIdInUri ? "/;" + sessionCookieName + "=" + sessionId : "") +
+                "/".repeat(leadingSlashes) + expectedPath.substring(1);
         SessionCookieConfig cookieConfig = new CookieConfig();
         cookieConfig.setDomain("example.com");
         cookieConfig.setName(sessionCookieName);
@@ -162,7 +179,7 @@ public class TestLoadBalancerDrainingValve {
                 // These two lines just mean EasyMock.expect(response.addCookie) but for a void method
                 response.addCookie(expectedCookie);
                 EasyMock.expect(ctx.getSessionCookieName()).andReturn(sessionCookieName); // Indirect call
-                String expectedRequestURI = requestURI;
+                String expectedRequestURI = expectedPath;
                 if (null != queryString) {
                     expectedRequestURI = expectedRequestURI + '?' + queryString;
                 }
