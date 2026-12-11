@@ -58,6 +58,7 @@ import org.apache.tomcat.util.net.openssl.OpenSSLConfCmd;
  * <p>
  * The OpenSSL based implementations used to configure the CRL only when the server certificate and key were supplied
  * as PEM files, so with a key store the CRL was silently dropped and every revoked client certificate was accepted.
+ * The FFM implementation additionally only logged - rather than reported - a CRL that could not be loaded.
  * <p>
  * The certificates and CRL used here are issued by a dedicated test CA, see keystore-info.txt.
  */
@@ -71,6 +72,8 @@ public class TestCrlSupport extends TomcatBaseTest {
 
     private static final String JSSE_IMPLEMENTATION = "org.apache.tomcat.util.net.jsse.JSSEImplementation";
     private static final String OPENSSL_IMPLEMENTATION = "org.apache.tomcat.util.net.openssl.OpenSSLImplementation";
+    private static final String OPENSSL_FFM_IMPLEMENTATION =
+            "org.apache.tomcat.util.net.openssl.panama.OpenSSLImplementation";
 
     /*
      * A well formed PEM block that does not contain a valid CRL. Every TLS implementation has to reject it.
@@ -87,6 +90,10 @@ public class TestCrlSupport extends TomcatBaseTest {
                     new Object[] { "OpenSSL", Boolean.TRUE, Boolean.TRUE, OPENSSL_IMPLEMENTATION, storeType });
             parameterSets.add(
                     new Object[] { "OpenSSL", Boolean.TRUE, Boolean.FALSE, OPENSSL_IMPLEMENTATION, storeType });
+            parameterSets.add(
+                    new Object[] { "OpenSSL-FFM", Boolean.TRUE, Boolean.TRUE, OPENSSL_FFM_IMPLEMENTATION, storeType });
+            parameterSets.add(new Object[] { "OpenSSL-FFM", Boolean.TRUE, Boolean.FALSE, OPENSSL_FFM_IMPLEMENTATION,
+                    storeType });
         }
         return parameterSets;
     }
@@ -242,6 +249,17 @@ public class TestCrlSupport extends TomcatBaseTest {
         // For the OpenSSL based implementations the SSL context must not have been initialised
         Assert.assertEquals("OpenSSL context initialised with a CRL that could not be loaded", 0,
                 sslHostConfig.getOpenSslContext().longValue());
+
+        if (OPENSSL_FFM_IMPLEMENTATION.equals(sslImplementationName)) {
+            // and no TLS connection may be accepted using it
+            ByteChunk res = null;
+            try {
+                res = getUrl("https://localhost:" + getPort() + "/");
+            } catch (IOException expected) {
+                // Expected. The TLS configuration is unusable.
+            }
+            Assert.assertNull("Connection accepted with a CRL that could not be loaded", res);
+        }
     }
 
 
